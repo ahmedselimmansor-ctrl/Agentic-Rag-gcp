@@ -1,4 +1,4 @@
-# Luna — Agentic RAG on GCP
+# Agentic RAG on GCP
 
 React + FastAPI + LangGraph + PostgreSQL/pgvector.
 
