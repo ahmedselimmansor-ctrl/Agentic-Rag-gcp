@@ -1,0 +1,12 @@
+.git
+.pydeps
+frontend/node_modules
+frontend/dist
+backend/.venv
+uploads
+harness/traces
+*.pyc
+__pycache__
+.env
+.terraform
+*.tfstate

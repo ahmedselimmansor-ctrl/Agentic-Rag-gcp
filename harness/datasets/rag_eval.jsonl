@@ -1,0 +1,4 @@
+{"id": "q1", "query": "What is retrieval augmented generation?", "relevant_ids": ["rag-overview"], "expected": "RAG retrieves relevant passages then conditions the LLM on that context."}
+{"id": "q2", "query": "How does pgvector similarity search work?", "relevant_ids": ["pgvector-cosine"], "expected": "pgvector stores embeddings and ranks by cosine or L2 distance."}
+{"id": "q3", "query": "Why rerank after dense retrieval?", "relevant_ids": ["rerank-qwen"], "expected": "A cross-encoder reranker scores query-passage pairs more precisely than bi-encoders."}
+{"id": "q4", "query": "What is the difference between long-term and short-term memory?", "relevant_ids": ["memory-ltm"], "expected": "Long-term memory stores durable facts; short-term is the recent window."}

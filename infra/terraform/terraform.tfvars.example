@@ -1,0 +1,5 @@
+project           = "your-gcp-project"
+region            = "us-central1"
+db_password       = "change-me"
+openai_api_key    = "sk-..."
+dashscope_api_key = "sk-..."
