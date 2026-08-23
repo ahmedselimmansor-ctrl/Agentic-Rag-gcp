@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import useClickOutside from "../hooks/useClickOutside.js";
 
-export default function PromptBox({ busy, status, onSend, onStop, focusToken }) {
+export default function PromptBox({ busy, status, onSend, onStop, focusToken, maxChars }) {
   const [text, setText] = useState("");
   const [menu, setMenu] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
@@ -28,8 +28,12 @@ export default function PromptBox({ busy, status, onSend, onStop, focusToken }) 
     if (input) input.value = "";
   }
 
+  const limit = maxChars || 16000;
+  const overLimit = text.length > limit;
+  const canSend = Boolean(text.trim() || files.length) && !overLimit;
+
   async function submit() {
-    if (busy) return;
+    if (busy || overLimit) return;
     if (!text.trim() && !files.length) return;
     const ok = await onSend({ text, files: files.map((x) => x.file), webSearch });
     if (ok === false) return;
@@ -39,7 +43,6 @@ export default function PromptBox({ busy, status, onSend, onStop, focusToken }) 
     if (areaRef.current) areaRef.current.style.height = "auto";
   }
 
-  const canSend = Boolean(text.trim() || files.length);
 
   return (
     <div className="composer-wrap">
@@ -114,9 +117,21 @@ export default function PromptBox({ busy, status, onSend, onStop, focusToken }) 
       <div className="hint">
         {webSearch && <span className="tag">web search</span>}
         {status && <span className="status">{status}</span>}
-        {!status && <span>Enter to send · Shift+Enter for a new line</span>}
+        {!status && !overLimit && <span>Enter to send · Shift+Enter for a new line</span>}
+        {overLimit && (
+          <span className="error" role="alert">
+            {text.length.toLocaleString()} / {limit.toLocaleString()} characters
+          </span>
+        )}
       </div>
-      <input ref={fileRef} type="file" hidden multiple onChange={(e) => addFiles(e.target.files, false, e.target)} />
+      <input
+        ref={fileRef}
+        type="file"
+        hidden
+        multiple
+        accept=".pdf,.docx,.txt,.md,.markdown,.csv,.html,.htm,.json,.png,.jpg,.jpeg,.webp,.gif"
+        onChange={(e) => addFiles(e.target.files, false, e.target)}
+      />
       <input ref={imageRef} type="file" hidden accept="image/*" multiple onChange={(e) => addFiles(e.target.files, true, e.target)} />
     </div>
   );

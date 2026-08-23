@@ -3,5 +3,6 @@ from app.models.document import Chunk, Document
 from app.models.memory import Memory
 from app.models.message import Message
 from app.models.trace import Trace
+from app.models.user import User
 
-__all__ = ["Conversation", "Document", "Chunk", "Memory", "Message", "Trace"]
+__all__ = ["Chunk", "Conversation", "Document", "Memory", "Message", "Trace", "User"]

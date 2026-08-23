@@ -1,0 +1,17 @@
+{
+  "recall@5": 0.96875,
+  "precision@5": 0.215625,
+  "mrr": 1.0,
+  "ndcg@5": 0.975822,
+  "hit_rate": 1.0,
+  "context_precision": 0.484932,
+  "context_recall": 0.90909,
+  "faithfulness": 1.0,
+  "answer_relevance": 0.197211,
+  "refusal_correctness": 1.0,
+  "latency_p50": 0.584,
+  "latency_p95": 0.881,
+  "n": 18,
+  "scored": 18,
+  "errors": 0
+}

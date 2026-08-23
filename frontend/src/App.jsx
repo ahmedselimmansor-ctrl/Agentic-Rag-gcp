@@ -1,34 +1,55 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Sidebar from "./components/Sidebar.jsx";
 import Chat from "./components/Chat.jsx";
+import Login from "./components/Login.jsx";
 import { createChat, deleteChat, listChats, listMessages, renameChat } from "./api.js";
+import { useAuth } from "./auth.jsx";
 import { useToast } from "./toast.jsx";
 
-const mobile = () => typeof window !== "undefined" && window.innerWidth <= 800;
+const isMobile = () => typeof window !== "undefined" && window.innerWidth <= 800;
 
 export default function App() {
   const toast = useToast();
+  const { user, loading, signOut } = useAuth();
   const [chats, setChats] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [sidebarOpen, setSidebarOpen] = useState(() => !mobile());
+  const [sidebarOpen, setSidebarOpen] = useState(() => !isMobile());
 
-  async function refreshChats() {
+  const refreshChats = useCallback(async () => {
     const rows = await listChats();
     setChats(rows);
     return rows;
-  }
+  }, []);
 
   useEffect(() => {
+    if (!user) {
+      // Clear another account's data out of memory on sign-out, so it cannot
+      // flash on screen if a different user signs in next.
+      setChats([]);
+      setMessages([]);
+      setActiveId(null);
+      return;
+    }
     refreshChats().catch((e) => toast.error(e.message));
-  }, []);
+  }, [user, refreshChats, toast]);
+
+  if (loading) {
+    return (
+      <div className="auth-shell">
+        <div className="orb lg" />
+      </div>
+    );
+  }
+
+  if (!user) return <Login />;
 
   async function openChat(id) {
     setActiveId(id);
     try {
-      const msgs = await listMessages(id);
+      const rows = await listMessages(id);
       setMessages(
-        msgs.map((m) => ({
+        rows.map((m) => ({
           id: m.id,
           role: m.role,
           content: m.content,
@@ -42,7 +63,7 @@ export default function App() {
   }
 
   function closeIfMobile() {
-    if (mobile()) setSidebarOpen(false);
+    if (isMobile()) setSidebarOpen(false);
   }
 
   async function onNew() {
@@ -68,8 +89,9 @@ export default function App() {
     const rows = await refreshChats();
     if (activeId === id) {
       const next = rows[0];
-      if (next) openChat(next.id);
-      else {
+      if (next) {
+        openChat(next.id);
+      } else {
         setActiveId(null);
         setMessages([]);
       }
@@ -91,6 +113,7 @@ export default function App() {
         chats={chats}
         activeId={activeId}
         open={sidebarOpen}
+        user={user}
         onToggle={() => setSidebarOpen((v) => !v)}
         onNew={onNew}
         onSelect={(id) => {
@@ -99,10 +122,19 @@ export default function App() {
         }}
         onDelete={onDelete}
         onRename={onRename}
+        onSignOut={signOut}
       />
-      {sidebarOpen && <div className="scrim" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && isMobile() && (
+        <div className="scrim" onClick={() => setSidebarOpen(false)} />
+      )}
       {!sidebarOpen && (
-        <button className="rail" type="button" onClick={() => setSidebarOpen(true)} title="Open sidebar">
+        <button
+          className="rail"
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          title="Open sidebar"
+          aria-label="Open sidebar"
+        >
           ☰
         </button>
       )}
@@ -113,8 +145,9 @@ export default function App() {
         onConversation={(id, title) => {
           setActiveId(id);
           setChats((prev) => {
-            const exists = prev.some((c) => c.id === id);
-            if (exists) return prev.map((c) => (c.id === id ? { ...c, title } : c));
+            if (prev.some((c) => c.id === id)) {
+              return prev.map((c) => (c.id === id ? { ...c, title } : c));
+            }
             return [{ id, title, updated_at: new Date().toISOString() }, ...prev];
           });
         }}
