@@ -1,25 +1,198 @@
 name: ci
+
 on:
   push:
+    branches: ["**"]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install ruff==0.14.2
+      - name: ruff check
+        run: ruff check backend harness
+      - name: ruff format
+        run: ruff format --check backend harness
+
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: install
-        run: pip install -r backend/requirements.txt
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
       - name: pytest
-        run: python -m pytest -q
         working-directory: backend
-      - name: harness
-        run: PYTHONPATH=. python -m harness.runner
+        env:
+          APP_ENV: test
+          DATABASE_URL: "sqlite://"
+          SECRET_KEY: ci-only-secret-key-at-least-32-characters
+        run: python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: backend/.coverage
+          if-no-files-found: ignore
+
+  # Exercises the pgvector, GIN and generated-column paths that SQLite cannot
+  # cover, and proves the migrations actually apply to a real Postgres.
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rag
+          POSTGRES_PASSWORD: rag
+          POSTGRES_DB: agentic_rag
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rag -d agentic_rag"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - name: alembic upgrade head
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/agentic_rag
+          SECRET_KEY: ci-only-secret-key-at-least-32-characters
+        run: python -m alembic upgrade head
+      - name: alembic downgrade round-trip
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/agentic_rag
+          SECRET_KEY: ci-only-secret-key-at-least-32-characters
+        run: |
+          python -m alembic downgrade 001_initial
+          python -m alembic upgrade head
+      - name: postgres-backed tests
+        working-directory: backend
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/agentic_rag
+          TEST_DATABASE_URL: postgresql+psycopg://rag:rag@localhost:5432/agentic_rag
+          SECRET_KEY: ci-only-secret-key-at-least-32-characters
+        run: python -m pytest -q -m postgres
+
+  # The quality gate. Retrieval and generation are checked independently, and a
+  # drop against the recorded baseline fails the build.
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: rag evaluation
+        env:
+          APP_ENV: test
+          SECRET_KEY: ci-only-secret-key-at-least-32-characters
+        run: python -m harness.runner --compare-baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: harness/traces/last_eval.json
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-      - name: frontend build
-        working-directory: frontend
-        run: npm install && npm run build
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # `npm ci` fails if package.json and the lockfile disagree, which is the
+      # point: `npm install` would silently rewrite the lockfile instead.
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+
+  images:
+    runs-on: ubuntu-latest
+    needs: [test, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          load: true
+          tags: luna-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          load: true
+          tags: luna-frontend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: verify backend image serves /health
+        run: |
+          docker run -d --name luna-ci -p 8000:8000 \
+            -e APP_ENV=local \
+            -e SECRET_KEY=ci-only-secret-key-at-least-32-characters \
+            -e DATABASE_URL=postgresql+psycopg://rag:rag@127.0.0.1:5432/none \
+            luna-backend:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "backend never became healthy"; docker logs luna-ci; exit 1
+      - if: always()
+        run: docker rm -f luna-ci || true
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pip-audit==2.9.0
+      # Advisory: a new CVE in a transitive dependency should raise a flag, not
+      # block an unrelated hotfix from shipping.
+      - name: dependency audit
+        continue-on-error: true
+        run: pip-audit -r backend/requirements.txt --desc
+      - name: secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

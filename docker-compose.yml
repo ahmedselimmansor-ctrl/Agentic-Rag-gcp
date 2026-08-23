@@ -1,3 +1,5 @@
+name: luna
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -9,12 +11,36 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-vector.sql
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+    # Parallel HNSW builds allocate from shared memory; the 64MB default causes
+    # "could not resize shared memory segment" on a large index build.
+    shm_size: 1gb
+    command:
+      - postgres
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_parallel_maintenance_workers=2
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d agentic_rag"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Runs migrations once and exits. The API waits for it to finish, so no
+  # replica ever starts against an un-migrated schema and none of them race.
+  migrate:
+    build:
+      context: ./backend
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://rag:rag@postgres:5432/agentic_rag
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   backend:
     build:
@@ -24,25 +50,39 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://rag:rag@postgres:5432/agentic_rag
       UPLOAD_DIR: /data/uploads
+      APP_ENV: ${APP_ENV:-local}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173
     volumes:
-      - ./uploads:/data/uploads
+      - uploads:/data/uploads
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   frontend:
     build:
       context: ./frontend
     environment:
       BACKEND_URL: http://backend:8000
+      PORT: "8080"
     ports:
-      - "8080:80"
+      - "8080:8080"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   pgdata:
+  uploads:

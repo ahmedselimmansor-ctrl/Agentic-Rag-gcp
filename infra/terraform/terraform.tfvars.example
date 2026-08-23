@@ -1,5 +1,32 @@
-project           = "your-gcp-project"
-region            = "us-central1"
-db_password       = "change-me"
-openai_api_key    = "sk-..."
-dashscope_api_key = "sk-..."
+# Copy to terraform.tfvars and edit. Do not commit the result.
+
+project         = "your-gcp-project-id"
+region          = "us-central1"
+environment     = "staging" # "production" enables HA, PITR and deletion protection
+frontend_origin = "https://luna.example.com"
+
+# Pin to a commit SHA before a production apply. "latest" cannot be rolled back.
+image_tag = "latest"
+
+# Sizing
+db_tier         = "db-custom-2-8192"
+backend_cpu     = "2"
+backend_memory  = "2Gi"
+max_instances   = 10
+web_concurrency = 2
+
+# Application
+openai_model            = "gpt-5.6-luna"
+dashscope_region        = "intl" # tongyi-embedding-vision-* is Singapore-only
+allow_registration      = true   # turn off after creating the first (admin) account
+expose_backend_publicly = false  # true only to run the harness against the live API
+
+# Leave these empty and set the Secret Manager values out of band, so the keys
+# never enter tfvars or Terraform state:
+#
+#   printf 'sk-...' | gcloud secrets versions add openai-api-key --data-file=-
+#   printf 'sk-...' | gcloud secrets versions add dashscope-api-key --data-file=-
+#
+# openai_api_key    = ""
+# dashscope_api_key = ""
+# tavily_api_key    = ""

@@ -1,0 +1,42 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".pydeps", "backend/.venv", "backend/alembic/versions", "frontend"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "C4",   # comprehensions
+    "SIM",  # simplify
+    "RUF",  # ruff-specific
+    "S",    # bandit security
+    "T20",  # no stray print()
+    "ASYNC",
+]
+ignore = [
+    "E501",    # line length is handled by the formatter
+    "B008",    # FastAPI's Depends() in defaults is the documented idiom
+    "S101",    # assert is how pytest works
+    "RUF012",  # ClassVar annotations on SQLAlchemy/pydantic config dicts
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The CLI and the eval runner are console programs; printing is their output.
+"backend/app/cli.py" = ["T20"]
+"harness/runner.py" = ["T20"]
+# Tests exercise error paths and use hardcoded fixture credentials on purpose.
+"backend/tests/*" = ["S105", "S106", "S311", "T20", "SIM117"]
+# The offline embedder uses blake2b/md5-class hashing for feature bucketing,
+# not for security.
+"backend/app/services/embeddings.py" = ["S324"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "harness"]

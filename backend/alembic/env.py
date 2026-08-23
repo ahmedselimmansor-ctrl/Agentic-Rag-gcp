@@ -5,7 +5,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import settings
 from app.db.session import Base
-from app.models import Chunk, Conversation, Document, Memory, Message, Trace  # noqa: F401
+from app.models import Chunk, Conversation, Document, Memory, Message, Trace, User  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)
